@@ -27,12 +27,12 @@ from logging.handlers import RotatingFileHandler
 invoice_messages = {}
 DB_NAME = str(Path(__file__).resolve().parent / "Master_bot.1.6.db")
 WINTER_DB_NAME = "Master_winter_2026.db"  # база события; если модуль используют два бота — дай каждому своё имя
-DEVELOPER_CHAT_ID = 6265920670
+DEVELOPER_CHAT_ID = 12345566
 # ========================
 
 # Настройки бота
-TOKEN = '8493714047:AAGAVFDc_nvDR2S6LLpgDBhx85dikxJVMMY'
-OPENBOT_API_KEY = 'openbot_staff_live_x7TDlXzrayMYFUhltO8VQJVLTuW_t8894leIPW087XA'
+TOKEN = 'token'
+OPENBOT_API_KEY = 'token'
 
 
 bot = telebot.TeleBot(TOKEN, use_class_middlewares=True)
