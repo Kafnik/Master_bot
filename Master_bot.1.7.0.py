@@ -25,14 +25,14 @@ from logging.handlers import RotatingFileHandler
 
 # ======= Настройка ======
 invoice_messages = {}
-DB_NAME = "Master_bot.1.6.db"
+DB_NAME = "Master_bot.1.7.db"
 WINTER_DB_NAME = "Master_winter_2026.db"  # база события; если модуль используют два бота — дай каждому своё имя
-DEVELOPER_CHAT_ID = 1234567890
+DEVELOPER_CHAT_ID = 123456789
 # ========================
 
 # Настройки бота
 TOKEN = 'token'
-MENTRAL_API_KEY = 'token_mentral_api'
+MENTRAL_API_KEY = 'Mentral_token'
 
 
 bot = telebot.TeleBot(TOKEN, use_class_middlewares=True)
@@ -314,15 +314,30 @@ if "state_json" not in {row[1] for row in conn.execute("PRAGMA table_info(active
 
 # Idempotent schema checks for existing Master Bot databases.
 def _ensure_master_columns():
-    additions = {'kb_type': "TEXT DEFAULT 'inline'", 'notifications': 'INTEGER DEFAULT 1',
-                 'show_id_to_others': 'INTEGER DEFAULT 1', 'badge': "TEXT DEFAULT ''",
-                 'equipped_item': "TEXT DEFAULT ''", 'ban_reason': 'TEXT',
-                 'role_level': 'INTEGER DEFAULT 1', 'global_ban_kind': 'TEXT',
-                 'snowballs': 'INTEGER DEFAULT 0'}
-    existing = {row[1] for row in conn.execute('PRAGMA table_info(users)')}
+    additions = {
+        'profile_title': 'TEXT DEFAULT NULL',
+        'kb_type': "TEXT DEFAULT 'inline'",
+        'notifications': 'INTEGER DEFAULT 1',
+        'show_id_to_others': 'INTEGER DEFAULT 1',
+        'badge': "TEXT DEFAULT ''",
+        'equipped_item': "TEXT DEFAULT ''",
+        'ban_reason': 'TEXT',
+        'role_level': 'INTEGER DEFAULT 1',
+        'global_ban_kind': 'TEXT',
+        'snowballs': 'INTEGER DEFAULT 0'
+    }
+
+    existing = {
+        row[1]
+        for row in conn.execute('PRAGMA table_info(users)')
+    }
+
     for column, definition in additions.items():
         if column not in existing:
-            conn.execute(f'ALTER TABLE users ADD COLUMN {column} {definition}')
+            conn.execute(
+                f'ALTER TABLE users ADD COLUMN {column} {definition}'
+            )
+
     conn.commit()
 
 _ensure_master_columns()
