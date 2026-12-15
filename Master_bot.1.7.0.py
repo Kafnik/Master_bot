@@ -4,7 +4,7 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-import openbot_api
+import mentral_api
 import sqlite3
 import random
 import time
@@ -13,7 +13,7 @@ import logging
 import html
 import re
 import master_winter_db
-from openbot_api import ROLE
+from mentral_api import ROLE
 from telebot import apihelper
 from datetime import datetime
 from telebot import types
@@ -25,19 +25,19 @@ from logging.handlers import RotatingFileHandler
 
 # ======= Настройка ======
 invoice_messages = {}
-DB_NAME = str(Path(__file__).resolve().parent / "Master_bot.1.6.db")
+DB_NAME = "Master_bot.1.6.db"
 WINTER_DB_NAME = "Master_winter_2026.db"  # база события; если модуль используют два бота — дай каждому своё имя
-DEVELOPER_CHAT_ID = 12345566
+DEVELOPER_CHAT_ID = 1234567890
 # ========================
 
 # Настройки бота
 TOKEN = 'token'
-OPENBOT_API_KEY = 'token'
+MENTRAL_API_KEY = 'token_mentral_api'
 
 
 bot = telebot.TeleBot(TOKEN, use_class_middlewares=True)
 
-openbot = openbot_api.OpenbotAPI(api_key=OPENBOT_API_KEY, bot=bot)
+mentral_bot = mentral_api.MentralAPI(api_key=MENTRAL_API_KEY, bot=bot)
 
 # ++++++++++++++++++++++++++++++++
 MAINTENANCE_ALLOWED = {"developer", "owner", "admin", "tester"}
@@ -46,9 +46,9 @@ MAINTENANCE_SWITCHERS = {"developer", "owner", "admin"}
 MAINTENANCE_TEXT = ("🛠 MASTER BOT · ТЕХНИЧЕСКИЕ РАБОТЫ\n"
                     "━━━━━━━━━━━━━━━━━━\n\n"
                     "❄️ Бот временно закрыт для игроков.\n"
-                    "🔧 Команда Openbot.Ai проводит обслуживание.\n\n"
+                    "🔧 Команда Mentral.⁠dev >_ проводит обслуживание.\n\n"
                     "Пожалуйста, попробуй позже.\n"
-                    "🌐💠 Openbot.Ai")
+                    "🌐💠 Mentral.⁠dev >_")
  
 @bot.message_handler(commands=['test_error'])
 def test_error(message):
@@ -147,10 +147,10 @@ class MaintenanceMiddleware(BaseMiddleware):
 bot.setup_middleware(MaintenanceMiddleware())
 
 
-def get_openbot_user(user_id):
-    """Глобальные данные игрока из openbot (локально, без HTTP): {'status', 'level'} или None."""
+def get_mentral_user(user_id):
+    """Глобальные данные игрока из Mentral.dev (локально, без HTTP): {'status', 'level'} или None."""
     try:
-        data = openbot.get_id(user_id)
+        data = mentral_bot.get_id(user_id)
         if not data:
             return None
         return {
@@ -158,7 +158,7 @@ def get_openbot_user(user_id):
             "level": int(data[10] or 1),
         }
     except Exception as e:
-        print(f"[OpenBot ID] Ошибка чтения данных {user_id}: {e}")
+        print(f"[Mentral ID] Ошибка чтения данных {user_id}: {e}")
         return None
 
 
@@ -166,7 +166,7 @@ def get_openbot_user(user_id):
 # ======= Переменные ======
 ALLOWED_ROLES = ["developer", "tester", "admin"]
 STATUS = {
-    "developer": "🌐💠 Openbot.Ai",
+    "developer": "🌐💠 Mentral.⁠dev >_",
     "tester": "🌐 Тестер",
     "coder": "🌐 Кодер",
     "admin": "⭐ Администратор",
@@ -399,14 +399,14 @@ def get_progress_bar(current, total=100, length=8):
     return f"[{bar}] {int(percent * 100)}%"
 
 def sync_global_status(user_id, *, global_ban=None):
-    """Синхронизация роли с Openbot ID, независимо от доступности ban API.
+    """Синхронизация роли с Mentral ID, независимо от доступности ban API.
 
     Уровень роли и игровой уровень — разные значения. Для локального профиля
     важна роль (tester, developer и т.п.), даже если глобальный уровень равен 4.
     Активный бан имеет приоритет над ролью.
     """
     try:
-        global_user = get_openbot_user(user_id)
+        global_user = get_mentral_user(user_id)
         if not global_user:
             return False
 
@@ -417,7 +417,7 @@ def sync_global_status(user_id, *, global_ban=None):
         # При недоступности API сохраняем последний известный глобальный бан.
         if global_ban is None:
             try:
-                global_ban = openbot.get_global_ban(user_id)
+                global_ban = mentral_bot.get_global_ban(user_id)
             except Exception as exc:
                 logging.getLogger('master_bot.status').warning(
                     'Нет данных о глобальном бане %s: %s', user_id, exc,
@@ -477,7 +477,7 @@ def get_profile_display_status(user_id, user=None):
     local_status = str(user[3] or 'user').lower() if user else 'user'
     if local_status == 'banned':
         return STATUS['banned']
-    global_user = get_openbot_user(user_id)
+    global_user = get_mentral_user(user_id)
     role = str(global_user['status']).lower() if global_user else local_status
     return STATUS.get(role, ROLE.get(role, '👤 Игрок'))
 
@@ -493,7 +493,7 @@ def get_local_role(user_id):
 
 def get_user(user_id):
     # При любом обращении к данным пользователя сначала обновляем
-    # локальный статус/уровень роли из OpenBot ID.
+    # локальный статус/уровень роли из Mentral ID.
     sync_global_status(user_id)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -593,8 +593,8 @@ def count_matched_digits(secret, guess):
     return sum(1 for s, g in zip(secret, guess) if s == g)
 
 def has_access(user_id):
-    """Доступ для команды (developer / tester / admin / owner) — через openbot."""
-    return openbot.check_access(user_id, ("developer", "tester", "admin", "owner"))
+    """Доступ для команды (developer / tester / admin / owner) — через Mentral."""
+    return mentral_bot.check_access(user_id, ("developer", "tester", "admin", "owner"))
 
 def check_ban(user_id):
     """Проверка только старых локальных банов без записи в punishments.
@@ -1323,7 +1323,7 @@ def main_mune():
     markup.add(types.InlineKeyboardButton('📅 Календарь декабря',callback_data='master_calendar_open'))
     markup.add(types.InlineKeyboardButton('🏆 Мои титулы',callback_data='master_titles_open'),
                types.InlineKeyboardButton('📊 Лидеры',callback_data='master_leaders_open'))
-    markup.add(types.InlineKeyboardButton('🎂 День рождения Openbot.Ai', callback_data='birthday:open'))
+    markup.add(types.InlineKeyboardButton('🎂 День рождения Mentral.⁠dev >_', callback_data='birthday:open'))
     return markup
 
 def main_mune_reply():
@@ -1335,11 +1335,11 @@ def main_mune_reply():
     markup.add(types.KeyboardButton("⚙️ Настройки"))
     markup.add(types.KeyboardButton("📅 Календарь декабря"))
     markup.add(types.KeyboardButton("🏆 Мои титулы"),types.KeyboardButton("📊 Лидеры"))
-    markup.add(types.KeyboardButton('🎂 День рождения Openbot.Ai'))
+    markup.add(types.KeyboardButton('🎂 День рождения Mentral.⁠dev >_'))
     return markup
 
 
-# ============= 🎂 ДЕНЬ РОЖДЕНИЯ OPENBOT.AI — 1 ГОД =============
+# ============= 🎂 ДЕНЬ РОЖДЕНИЯ Mentral.⁠dev >_ — 1 ГОД =============
 # Отдельное мероприятие: 27.12.2026–03.01.2027 (МСК).
 # До открытия сотрудники тестируют мини-игры БЕЗ реальных наград.
 from datetime import datetime as _birthday_datetime
@@ -1438,7 +1438,7 @@ def _birthday_claim(uid):
                       '🏆 Новый титул «🎂 С нами с первого года»!\n\n'
                       'Титул можно установить в разделе «Мои титулы».')
     except Exception:
-        logging.getLogger('birthday').exception('Ошибка выдачи подарка Openbot uid=%s', uid)
+        logging.getLogger('birthday').exception('Ошибка выдачи подарка Mentral uid=%s', uid)
         return False, '⚠️ Ошибка выдачи подарка. Повтори попытку позже.'
 
 
@@ -1482,7 +1482,7 @@ def _birthday_screen(uid, staff_mode=False, force_countdown=False):
         days, rest = divmod(seconds, 86400)
         hours, rest = divmod(rest, 3600)
         minutes = rest // 60
-        text = ('🎂 <b>OPENBOT.AI · НАМ СКОРО 1 ГОД!</b>\n'
+        text = ('🎂 <b>Mentral.⁠dev >_ · НАМ СКОРО 1 ГОД!</b>\n'
                 '━━━━━━━━━━━━━━━━━━\n\n'
                 '🎉 Готовим первый день рождения нашего сообщества!\n\n'
                 f'⏳ До открытия: <b>{days} д. {hours:02d} ч. {minutes:02d} мин.</b>\n'
@@ -1494,9 +1494,9 @@ def _birthday_screen(uid, staff_mode=False, force_countdown=False):
         kb.add(types.InlineKeyboardButton('🏠 Главное меню', callback_data='birthday:home'))
         return text, kb
 
-    text = ('🎂 <b>OPENBOT.AI · НАМ 1 ГОД!</b>\n'
+    text = ('🎂 <b>Mentral.⁠dev >_ · НАМ 1 ГОД!</b>\n'
             '━━━━━━━━━━━━━━━━━━\n\n'
-            '🎉 Добро пожаловать на день рождения Openbot.Ai!\n'
+            '🎉 Добро пожаловать на день рождения Mentral.⁠dev >_\n'
             '🎮 Выбирай праздничные игры.\n'
             '🎁 Забирай подарок первого года!\n\n'
             '👇 Выбери раздел:')
@@ -1676,7 +1676,7 @@ def _birthday_command(message):
     _birthday_reply_open(message)
 
 
-@bot.message_handler(func=lambda m: (m.text or '').strip() == '🎂 День рождения Openbot.Ai')
+@bot.message_handler(func=lambda m: (m.text or '').strip() == '🎂 День рождения Mentral.⁠dev >_')
 def _birthday_reply_button(message):
     _birthday_reply_open(message)
 
@@ -1710,7 +1710,7 @@ def _birthday_callback(call):
         # Войти как сотрудник открывает МЕНЮ, а не повторяет заставку.
         if _birthday_waiting():
             # Прямое меню сотрудника, независимо от заставки.
-            caption = ('🎂 <b>OPENBOT.AI · ДЕНЬ РОЖДЕНИЯ</b>\n'
+            caption = ('🎂 <b>Mentral.⁠dev >_ · ДЕНЬ РОЖДЕНИЯ</b>\n'
                        '━━━━━━━━━━━━━━━━━━\n\n'
                        '🧪 <b>Режим сотрудника</b>\n'
                        'Можно проверять игры и подарок без реальных начислений.')
@@ -2767,7 +2767,7 @@ def start_bot(message):
     username = message.from_user.username
     reason = check_ban(user_id)
 
-    if openbot.is_globally_banned(user_id):
+    if mentral_bot.is_globally_banned(user_id):
         bot.reply_to(
             message,
             "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети."
@@ -2778,8 +2778,8 @@ def start_bot(message):
         bot.reply_to(message, f"🚫 Вы заблокированы!\nПричина: {reason}")
         return
 
-    openbot.create_id(user_id, first_name)
-    openbot.register_bot_activity(user_id, "Master_bot")
+    mentral_bot.create_id(user_id, first_name)
+    mentral_bot.register_bot_activity(user_id, "Master_bot")
     create_user(user_id, username, first_name)
 
     # Проверяем, какой тип клавиатуры выбрал пользователь
@@ -2811,7 +2811,7 @@ def start_bot(message):
 
 def _master_help_role(uid):
     try:
-        info = openbot.get_user(uid)
+        info = mentral_bot.get_user(uid)
         if isinstance(info, dict) and info.get('exists'):
             role = str(info.get('status', 'user')).lower()
             if role in {'user','coder','tester','admin','developer','owner'}:
@@ -2850,11 +2850,11 @@ def send_all(message):
     uid = message.from_user.id
     reason = check_ban(uid)
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 1 ур.")
         return
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -2896,7 +2896,7 @@ def send_all(message):
 def sell_item(message):
     uid = message.from_user.id
     reason = check_ban(uid)
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -2978,11 +2978,11 @@ def gift_item(message):
     uid = message.from_user.id
     reason = check_ban(uid)
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 1 ур.")
         return
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3020,11 +3020,11 @@ def give_coins_cmd(message):
     uid = message.from_user.id
     reason = check_ban(uid)
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 1 ур.")
         return
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3062,11 +3062,11 @@ def take_coins_cmd(message):
     uid = message.from_user.id
     reason = check_ban(uid)
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 2):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 2):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 2 ур.")
         return
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3120,11 +3120,11 @@ def level_up(message):
     reason = check_ban(uid)
     
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 1):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 1 ур.")
         return
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3174,7 +3174,7 @@ def level_up(message):
 def feedback_command(message):
     uid = message.from_user.id
     reason = check_ban(uid)
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3211,7 +3211,7 @@ def feedback_command(message):
             message, 
             "✨ *Спасибо за ваш отзыв!*\n"
             "📨 Он успешно доставлен разработчикам проекта. "
-            "Мы обязательно его рассмотрим, чтобы сделать Openbot.Ai ещё лучше! 🌐💠",
+            "Мы обязательно его рассмотрим, чтобы сделать Mentral.⁠dev >_ ещё лучше! 🌐💠",
             parse_mode="Markdown"
         )
     except Exception as e:
@@ -3222,7 +3222,7 @@ def feedback_command(message):
 def set_bio_command(message):
     uid = message.from_user.id
     reason = check_ban(uid)
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3240,19 +3240,19 @@ def set_bio_command(message):
         return
     
     try:
-        openbot.update_bio(uid, new_bio)
+        mentral_bot.update_bio(uid, new_bio)
     except Exception:
-        logging.getLogger('master_bot.bio').exception('Openbot API bio update failed')
-        return bot.reply_to(message, '⚠️ Не удалось обновить описание: Openbot ID временно недоступен.')
+        logging.getLogger('master_bot.bio').exception('Mentral API bio update failed')
+        return bot.reply_to(message, '⚠️ Не удалось обновить описание: Mentral ID временно недоступен.')
     bot.reply_to(message, '✅ Описание профиля обновлено!')
 
 @bot.message_handler(commands=['id_profile'])
 def id_profile(message):
     uid, cid = message.from_user.id, message.chat.id
-    global_data = openbot.get_id(uid)
+    global_data = mentral_bot.get_id(uid)
     reason = check_ban(uid)
 
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3265,11 +3265,11 @@ def id_profile(message):
         g_bio = global_data[8] or "Не установлена"
         g_data = global_data[7]
         
-        bots_list = openbot.get_active_bots(uid)
+        bots_list = mentral_bot.get_active_bots(uid)
         g_active_bot = ", ".join(bots_list) if bots_list else "Ни в каких"
         g_status = ROLE.get(global_data[6], "👤 Игрок")
             
-        text = f"""**🌐 Общий профиль Openbot AI ID**
+        text = f"""**🌐 Общий профиль Mentral.dev >_ID**
 
 **🏷 Имя:** `{g_name}`
 **🆔 Тег:** `{g_tag}`
@@ -3284,12 +3284,12 @@ def id_profile(message):
         )
         bot.send_message(cid, text, reply_markup=markup, parse_mode="Markdown")
     else:
-        text = "❌ У вас еще не создан Openbot AI ID. Напишите /start."
+        text = "❌ У вас еще не создан Mentral.dev >_ ID. Напишите /start."
         bot.send_message(cid, text)
 
 def get_profile_text(user_id):
     user = get_user(user_id)
-    global_data = openbot.get_id(user_id)
+    global_data = mentral_bot.get_id(user_id)
 
     if global_data:
         g_name = global_data[2]
@@ -3335,7 +3335,7 @@ def profile_command(message):
     # Здесь твой существующий код профиля
     # Например:
     user = get_user(user_id)
-    global_data = openbot.get_id(user_id)
+    global_data = mentral_bot.get_id(user_id)
 
     if not user:
         bot.send_message(
@@ -3362,7 +3362,7 @@ def handle_refund(message):
     uid = message.from_user.id
     reason = check_ban(uid)
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.reply_to(message, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.")
         return
     if reason:
@@ -3370,10 +3370,10 @@ def handle_refund(message):
         return
     
     
-    if message.chat.type != 'private' or not openbot.check_access(uid, 'owner'):
+    if message.chat.type != 'private' or not mentral_bot.check_access(uid, 'owner'):
         return bot.reply_to(message, '⛔ Возврат Stars доступен только владельцу в ЛС.')
     
-    if not openbot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 2):
+    if not mentral_bot.check_access(message.from_user.id, ("developer", "tester", "admin", "owner"), 2):
         bot.reply_to(message, "⛔ Нужен статус developer/tester/admin от 2 ур.")
         return
     
@@ -3407,7 +3407,7 @@ from datetime import timedelta, timezone
 
 def _reply_staff(user_id):
     try:
-        user = openbot.get_user(user_id)
+        user = mentral_bot.get_user(user_id)
         return (isinstance(user, dict) and user.get('exists') and
                 str(user.get('status', '')).lower() in {'owner', 'developer'})
     except Exception:
@@ -3415,9 +3415,9 @@ def _reply_staff(user_id):
 
 
 def _reply_regular_user(user_id):
-    # Не считаем сотрудника обычным пользователем при сбое Openbot API.
+    # Не считаем сотрудника обычным пользователем при сбое Mentral API.
     try:
-        info = openbot.get_user(user_id)
+        info = mentral_bot.get_user(user_id)
         return (isinstance(info, dict) and info.get('exists') and
                 str(info.get('status', '')).lower() == 'user')
     except Exception:
@@ -3465,7 +3465,7 @@ _REPLY_EMERGENCY_MESSAGE = (
     "В связи с техническими работами Reply-клавиатура временно отключена "
     "для обычных игроков.\n\n"
     "Продолжай пользоваться ботом через Inline-кнопки под сообщениями.\n\n"
-    "С уважением, команда Openbot.Ai 🌐💠"
+    "С уважением, команда Mentral.⁠dev >_ 🌐💠"
 )
 
 
@@ -3646,7 +3646,7 @@ def reply_on_everyone(message):
 
 
 # ============ MASTER BOT: НАKАЗАНИЯ ============
-"""Independent Master Bot punishment registry; does not alter Openbot ID roles."""
+"""Independent Master Bot punishment registry; does not alter Mentral ID roles."""
 import calendar
 import re
 
@@ -3733,14 +3733,14 @@ def _punishment_restore_status(user_id, previous_status=None):
         previous_status if previous_status and previous_status != 'banned'
         else 'user'
     )
-    info = get_openbot_user(user_id)
+    info = get_mentral_user(user_id)
     if info:
         fallback = str(info.get('status') or fallback).lower()
 
     # Если сервер недоступен, не снимаем сохранённый маркер глобального бана.
     global_ban = None
     try:
-        global_ban = openbot.get_global_ban(user_id)
+        global_ban = mentral_bot.get_global_ban(user_id)
     except Exception:
         pass
 
@@ -3852,7 +3852,7 @@ def _punishment_set_ban(user_id, username, kind, reason, actor_id, duration):
                username=excluded.username, previous_status=excluded.previous_status""",
             (user_id, kind, reason.strip(), actor_id, now, expiry, username, previous),
         )
-        # Локальный статус. Глобальную роль Openbot ID не меняем.
+        # Локальный статус. Глобальную роль Mentral ID не меняем.
         db.execute(
             "UPDATE users SET status='banned', ban_reason=? WHERE user_id=?",
             (reason.strip(), user_id),
@@ -3893,7 +3893,7 @@ _punishment_init()
 def _punish_admin(message):
     try:
         return (message.chat.type == 'private' and
-                openbot.check_access(message.from_user.id,
+                mentral_bot.check_access(message.from_user.id,
                                      ('developer', 'tester', 'admin', 'owner'), 1))
     except Exception:
         return False
@@ -3929,7 +3929,7 @@ def ban_user(message):
         if user_id == message.from_user.id:
             raise ValueError('Нельзя заблокировать самого себя')
 
-        info = openbot.get_user(user_id)
+        info = mentral_bot.get_user(user_id)
         if not isinstance(info, dict):
             raise RuntimeError('Не удалось проверить глобальную роль пользователя')
         if info.get('status') in ('owner', 'developer', 'admin', 'tester'):
@@ -3998,7 +3998,7 @@ def hard_ban_user(message):
         if user_id == message.from_user.id:
             raise ValueError('Нельзя заблокировать самого себя')
 
-        info = openbot.get_user(user_id)
+        info = mentral_bot.get_user(user_id)
         if not isinstance(info, dict):
             raise RuntimeError('Не удалось проверить глобальную роль пользователя')
         if info.get('status') in ('owner', 'developer', 'admin', 'tester'):
@@ -4065,7 +4065,7 @@ def unban_id_user(message):
     bot.reply_to(message, "ℹ️ /unban_id пока не используется. Для HARD BAN: /unhard_ban @username")
 
 
-# ============ ГЛОБАЛЬНЫЙ СТАТУС OPENBOT ID ============
+# ============ ГЛОБАЛЬНЫЙ СТАТУС Mentral ID ============
 @bot.message_handler(commands=['get_status'])
 def get_status_command(message):
     """/get_status @username [developer|tester|admin|coder|user] [1-4].
@@ -4078,9 +4078,9 @@ def get_status_command(message):
         return
 
     try:
-        actor = openbot.get_user(message.from_user.id)
+        actor = mentral_bot.get_user(message.from_user.id)
         if not isinstance(actor, dict) or not actor.get('exists'):
-            raise PermissionError('Не удалось подтвердить твои полномочия через Openbot ID')
+            raise PermissionError('Не удалось подтвердить твои полномочия через Mentral ID')
         actor_role = str(actor.get('status', 'user')).lower()
         actor_level = int(actor.get('level', 0))
         if not (actor_role == 'owner' or (actor_role == 'developer' and actor_level >= 4)):
@@ -4092,9 +4092,9 @@ def get_status_command(message):
                              'Пример: /get_status @username tester 2')
 
         user_id, username = _target_username(args[1])
-        target = openbot.get_user(user_id)
+        target = mentral_bot.get_user(user_id)
         if not isinstance(target, dict) or not target.get('exists'):
-            raise ValueError('Глобальный Openbot ID пользователя не найден')
+            raise ValueError('Глобальный Mentral.dev >_ ID пользователя не найден')
 
         previous_role = str(target.get('status', 'user')).lower()
         previous_level = int(target.get('level', 1))
@@ -4113,7 +4113,7 @@ def get_status_command(message):
         except ValueError as exc:
             raise ValueError('Уровень должен быть числом от 1 до 4') from exc
         if level < 1 or level > 4:
-            raise ValueError('Уровень Openbot ID должен быть от 1 до 4')
+            raise ValueError('Уровень Mentral ID должен быть от 1 до 4')
         if role == 'user' and level != 1:
             raise ValueError('Для статуса user используй уровень 1')
         if user_id == message.from_user.id:
@@ -4123,15 +4123,15 @@ def get_status_command(message):
         if actor_role != 'owner' and previous_role == 'developer' and previous_level >= 4:
             raise PermissionError('Разработчика IV уровня может изменить только владелец')
 
-        admin_key = os.environ.get('OPENBOT_ADMIN_API_KEY', '').strip()
+        admin_key = os.environ.get('MENTRAL_ADMIN_API_KEY', '').strip()
         if not admin_key:
-            raise RuntimeError('Для изменения роли не настроен OPENBOT_ADMIN_API_KEY')
-        api_url = os.environ.get('OPENBOT_API_URL', 'http://127.0.0.1:8000').rstrip('/')
+            raise RuntimeError('Для изменения роли не настроен MENTRAL_ADMIN_API_KEY')
+        api_url = os.environ.get('MENTRAL_API_URL', 'http://127.0.0.1:8000').rstrip('/')
         location = urlsplit(api_url)
         if location.scheme not in {'http', 'https'} or not location.hostname:
-            raise ValueError('Некорректный OPENBOT_API_URL')
+            raise ValueError('Некорректный MENTRAL_API_URL')
         if location.scheme == 'http' and location.hostname not in {'127.0.0.1', 'localhost', '::1'}:
-            raise ValueError('Для удалённого Openbot API требуется HTTPS')
+            raise ValueError('Для удалённого Mentral API требуется HTTPS')
         body = json.dumps({'user_id': user_id, 'status': role, 'level': level}).encode('utf-8')
         request = Request(
             api_url + '/api/legacy/account/status',
@@ -4145,7 +4145,7 @@ def get_status_command(message):
         except HTTPError as exc:
             raise RuntimeError(f'FastAPI вернул HTTP {exc.code} (проверь права ключа и маршрут)') from exc
         except URLError as exc:
-            raise RuntimeError('Не удалось подключиться к Openbot API') from exc
+            raise RuntimeError('Не удалось подключиться к Mentral API') from exc
 
         if answer.get('ok') is not True:
             raise RuntimeError('FastAPI не подтвердил изменение статуса')
@@ -4166,12 +4166,12 @@ def get_status_command(message):
         bot.reply_to(message, f'❌ Не удалось изменить или получить статус. {exc}')
 
 
-# ============ 🌐 OPENBOT ID: ГЛОБАЛЬНЫЕ НАКАЗАНИЯ ============
+# ============ 🌐 Mentral ID: ГЛОБАЛЬНЫЕ НАКАЗАНИЯ ============
 # Команды расположены прямо в основном файле Master Bot.
 # Сервер FastAPI хранит наказания в центральной БД.
 # Только staff API-ключ, принадлежащий инициатору, может выдать наказание.
 
-from openbot_api import APIError
+from mentral_api import APIError
 
 
 def _global_target(raw):
@@ -4257,7 +4257,7 @@ def _ban_notice(ban, *, global_scope, admin_username=None):
     expiry = ban.get('expires_at')
     end_day, end_time = _ban_date_time(expiry)
     end = f'{end_day} в {end_time}' if expiry else 'Навсегда'
-    where = 'Вся сеть Openbot.Ai' if global_scope else 'Master Bot'
+    where = 'Вся сеть Mentral.⁠dev >_' if global_scope else 'Master Bot'
     admin = _ban_admin_username(ban, admin_username)
     reason = str(ban.get('reason') or 'Не указана').strip()[:500]
     return ('🚫 БЛОКИРОВКА ДОСТУПА\n'
@@ -4295,7 +4295,7 @@ def global_ban_command(message):
         uid, name, duration, reason = _global_command_args(message)
         # Передаём все параметры по имени, чтобы исключить путаницу
         # между duration и reason в разных версиях клиента.
-        result = openbot.global_ban(
+        result = mentral_bot.global_ban(
             user_id=uid,
             duration=duration,
             reason=reason,
@@ -4311,12 +4311,12 @@ def global_ban_command(message):
     except (APIError, ValueError) as exc:
         if "reason is required" in str(exc).lower():
             error_logger.error(
-                "Несовместимая версия openbot_api при /global_ban: %s; module=%s",
-                exc, getattr(openbot_api, "__file__", "unknown"),
+                "Несовместимая версия Mentral_api при /global_ban: %s; module=%s",
+                exc, getattr(mentral_api, "__file__", "unknown"),
             )
             bot.reply_to(
                 message,
-                "❌ Библиотека openbot_api не получила причину, хотя она есть "
+                "❌ Библиотека Mentral_api не получила причину, хотя она есть "
                 "в команде. Вероятно, бот запущен со старой версией пакета. "
                 "Проверь путь к библиотеке в /logs.",
             )
@@ -4332,7 +4332,7 @@ def global_unban_command(message):
     """Удаляет только GLOBAL BAN; восстанавливает роль при отсутствии других банов."""
     try:
         uid, name = _global_command_args(message, lifting=True)
-        if not openbot.global_unban(uid, actor_id=message.from_user.id):
+        if not mentral_bot.global_unban(uid, actor_id=message.from_user.id):
             return bot.reply_to(message, '❌ У игрока нет GLOBAL BAN')
         # Метод возвращает True только при подтверждённом снятии на FastAPI.
         _sync_global_ban_mirror(uid, {'banned': False, 'kind': None})
@@ -4356,7 +4356,7 @@ def global_hard_ban_command(message):
     """Полное закрытие игровых функций сети, доступна только информация и поддержка."""
     try:
         uid, name, duration, reason = _global_command_args(message)
-        result = openbot.global_hard_ban(
+        result = mentral_bot.global_hard_ban(
             user_id=uid,
             duration=duration,
             reason=reason,
@@ -4372,12 +4372,12 @@ def global_hard_ban_command(message):
     except (APIError, ValueError) as exc:
         if "reason is required" in str(exc).lower():
             error_logger.error(
-                "Несовместимая версия openbot_api при /global_hard_ban: %s; module=%s",
-                exc, getattr(openbot_api, "__file__", "unknown"),
+                "Несовместимая версия mentral_api при /global_hard_ban: %s; module=%s",
+                exc, getattr(mentral_api, "__file__", "unknown"),
             )
             bot.reply_to(
                 message,
-                "❌ Библиотека openbot_api не получила причину, хотя она есть "
+                "❌ Библиотека Mentral_api не получила причину, хотя она есть "
                 "в команде. Вероятно, бот запущен со старой версией пакета. "
                 "Проверь путь к библиотеке в /logs.",
             )
@@ -4393,7 +4393,7 @@ def global_unhard_ban_command(message):
     """Удаляет только GLOBAL HARD BAN и обновляет отображение статуса."""
     try:
         uid, name = _global_command_args(message, lifting=True)
-        if not openbot.global_unhard_ban(uid, actor_id=message.from_user.id):
+        if not mentral_bot.global_unhard_ban(uid, actor_id=message.from_user.id):
             return bot.reply_to(message, '❌ У игрока нет GLOBAL HARD BAN')
         _sync_global_ban_mirror(uid, {'banned': False, 'kind': None})
         remaining = _punishment_get(uid)
@@ -4427,7 +4427,7 @@ def global_ban_information(message):
     notices = []
     failed = False
     try:
-        central = openbot.get_global_ban(uid)
+        central = mentral_bot.get_global_ban(uid)
         if central.get('banned'):
             notices.append(_global_format_ban(central))
     except (APIError, OSError, ValueError):
@@ -4504,11 +4504,11 @@ class GlobalBanMiddleware(BaseMiddleware):
         if command in ('/tech', '/reply_off', '/reply_on') or (is_callback and (value.startswith('tech:') or value == 'reply:to_inline')):
             return None  # Проверка прав проводится внутри /tech.
         try:
-            ban = openbot.get_global_ban(user.id)
+            ban = mentral_bot.get_global_ban(user.id)
         except (APIError, OSError, ValueError):
             if command in self.HARD_CMDS:
                 return None
-            response = '⚠️ Openbot API временно недоступен. Действие не выполнено.'
+            response = '⚠️ Mentral API временно недоступен. Действие не выполнено.'
             if is_callback:
                 bot.answer_callback_query(update.id, response, show_alert=True)
             else:
@@ -4754,14 +4754,14 @@ def _tech_authorized(user, chat):
     if chat.type != 'private' or user is None:
         return False
     try:
-        info = openbot.get_user(user.id)
+        info = mentral_bot.get_user(user.id)
         if not isinstance(info, dict) or not info.get('exists'):
             return False
         if str(info.get('status', '')).lower() not in {'owner', 'developer', 'admin'}:
             return False
         # Заблокированный сотрудник не может управлять техработами.
         try:
-            ban = openbot.get_global_ban(user.id)
+            ban = mentral_bot.get_global_ban(user.id)
             if ban.get('banned'):
                 return False
         except Exception:
@@ -5179,7 +5179,7 @@ def master_help_parity(message):
     lines=['🎄 <b>MASTER BOT · ПОМОЩЬ</b>','',
            '❄️ <b>КОМАНДЫ ИГРОКА</b>',
            '/start — запуск', '/menu — меню', '/help — команды',
-           '/profile — профиль', '/id_profile — Openbot ID',
+           '/profile — профиль', '/id_profile — Mentral ID',
            '/calendar, /december — календарь', '/my_titles — титулы',
            '/leaders — лидеры', '/game_stop — выход из игры',
            '/sell_emoji — рынок', '/bio — изменить био',
@@ -5668,7 +5668,7 @@ def handle_callback(call):
         return master_snow_buy_callback(call)
     reason = check_ban(uid)
     
-    if openbot.is_globally_banned(uid):
+    if mentral_bot.is_globally_banned(uid):
         bot.answer_callback_query(call.id, "❄️ Доступ закрыт!\nВаш глобальный аккаунт заблокирован во всех ботах нашей сети.", show_alert=True)
         return
     if reason:
@@ -5775,7 +5775,7 @@ def handle_callback(call):
         user = get_user(user_id)
     
     # 1. Заменили uid на user_id
-        global_data = openbot.get_id(user_id) 
+        global_data = mentral_bot.get_id(user_id) 
 
     # 2. Достаем надетый предмет отдельно, чтобы он работал всегда
         equipped = get_equipped_emoji(user_id)
@@ -5829,7 +5829,7 @@ def handle_callback(call):
     # --- ОБНОВЛЕННЫЙ ПРОФИЛЬ С БЛОКАМИ <blockquote> И ПРОГРЕСС-БАРОМ ---
     elif call.data == 'profile':
         user = get_user(user_id)
-        global_data = openbot.get_id(uid)
+        global_data = mentral_bot.get_id(uid)
 
         if global_data:
             g_name = global_data[2]
@@ -6447,17 +6447,17 @@ def handle_callback(call):
         bot.answer_callback_query(call.id)
         
     elif call.data == "settings_id":
-        global_data = openbot.get_id(uid)
+        global_data = mentral_bot.get_id(uid)
         
         if global_data:
             g_name = global_data[2]
             g_tag = global_data[5] or "Не установлен"
             g_bio = global_data[8] or "Не установлена"
             g_data = global_data[7]
-            g_active_bot = openbot.get_active_bots(uid)
+            g_active_bot = mentral_bot.get_active_bots(uid)
 
-            num_status = openbot.get_user_level(user_id)
-            raw_status = openbot.get_status(user_id)
+            num_status = mentral_bot.get_user_level(user_id)
+            raw_status = mentral_bot.get_status(user_id)
             g_status = ROLE.get(raw_status, f"{raw_status}")
 
             if raw_status in ["developer", "owner", "admin", "tester"]:
@@ -6465,7 +6465,7 @@ def handle_callback(call):
             else:
                 full_status_display = g_status
             
-            text = f"""**🌐 Общий профиль Openbot AI ID**
+            text = f"""**🌐 Общий профиль Mentral ID**
 
 Вы можете изменить свои глобальные данные. Они обновятся во всех ботах нашей сети!
 
@@ -6477,7 +6477,7 @@ def handle_callback(call):
 **📝 О себе:** `{g_bio}`
 """
         else:
-            text = "❌ У вас еще не создан Openbot AI ID. Напишите /start для автоматической регистрации."
+            text = "❌ У вас еще не создан Mentral ID. Напишите /start для автоматической регистрации."
 
         markup = types.InlineKeyboardMarkup(row_width=1)
         markup.add(
@@ -6880,7 +6880,7 @@ def handle_all_reply_menus(message):
     
     if text == "⚙ Настройки ID":
         try:
-            global_data = openbot.get_id(uid)
+            global_data = mentral_bot.get_id(uid)
         except Exception as e:
             print(f"[REPLY SETTINGS ID] {e}")
             global_data = None
@@ -6891,7 +6891,7 @@ def handle_all_reply_menus(message):
             g_bio = global_data[8] or "Не установлена"
 
             try:
-                raw_status = openbot.get_status(uid)
+                raw_status = mentral_bot.get_status(uid)
                 g_status = ROLE.get(
                     raw_status,
                     str(raw_status)
@@ -6900,17 +6900,17 @@ def handle_all_reply_menus(message):
                 g_status = "👤 Игрок"
     
             try:
-                g_level = openbot.get_user_level(uid)
+                g_level = mentral_bot.get_user_level(uid)
             except Exception:
                 g_level = 1
 
             try:
-                g_active_bot = openbot.get_active_bots(uid)
+                g_active_bot = mentral_bot.get_active_bots(uid)
             except Exception:
                 g_active_bot = "Неизвестно"
 
             text_out = (
-                "🌐 <b>OPENBOT ID</b>\n"
+                "🌐 <b>MENTRAL ID</b>\n"
                 "━━━━━━━━━━━━━━━━━━━━\n\n"
                 f"👤 <b>Имя:</b> {html.escape(str(g_name))}\n"
                 f"🆔 <b>Тег:</b> <code>{html.escape(str(g_tag))}</code>\n"
@@ -6919,14 +6919,14 @@ def handle_all_reply_menus(message):
                 f"🤖 <b>Активных ботов:</b> {html.escape(str(g_active_bot))}\n"
                 f"📝 <b>О себе:</b> {html.escape(str(g_bio))}\n\n"
                 "━━━━━━━━━━━━━━━━━━━━\n"
-                "🌍 <i>Это твой глобальный OpenBot ID.</i>"
+                "🌍 <i>Это твой глобальный Mentral ID.</i>"
             )    
 
         else:
             text_out = (
-                "🌐 <b>OPENBOT AI ID</b>\n"
+                "🌐 <b>MENTRAL ID</b>\n"
                 "━━━━━━━━━━━━━━━━━━━━\n\n"
-                "❌ <b>OpenBot ID не найден.</b>\n\n"
+                "❌ <b>Mentral ID не найден.</b>\n\n"
                 "Для создания ID используй /start."
             )
 
@@ -6952,7 +6952,7 @@ def handle_all_reply_menus(message):
         bot.send_message(chat_id, inventory_reply_text(uid, 1), reply_markup=inventory_menu_reply(uid, 1), parse_mode="HTML")
         return
 
-    # Настройки (только для обычных настроек, не для OpenBot ID)
+    # Настройки (только для обычных настроек, не для Mentral ID)
     if text in ("⚙️ Настройки", "⚙ Настройки"):
         bot.send_message(chat_id, "⚙️ <b>НАСТРОЙКИ</b>\n━━━━━━━━━━━━━━━━━━\n\nВыбери параметр:", reply_markup=settings_menu_reply(uid), parse_mode="HTML")
         return
@@ -7596,7 +7596,7 @@ _master_unlock_current_games_once()
 
 def _master_staff(uid):
     try:
-        user = openbot.get_user(uid)
+        user = mentral_bot.get_user(uid)
         return isinstance(user,dict) and user.get('exists') and str(user.get('status','')).lower() in ('developer','owner','tester','admin')
     except Exception:
         return False
@@ -7604,7 +7604,7 @@ def _master_staff(uid):
 
 def _master_admin(uid):
     try:
-        user = openbot.get_user(uid)
+        user = mentral_bot.get_user(uid)
         return isinstance(user,dict) and user.get('exists') and str(user.get('status','')).lower() in ('developer','owner','admin')
     except Exception:
         return False
@@ -7722,7 +7722,7 @@ def master_calendar_cb(call):
     else:return bot.answer_callback_query(call.id,'Неизвестное действие')
     if days:
         try:
-            if openbot.get_global_ban(uid).get('banned') or check_ban(uid):
+            if mentral_bot.get_global_ban(uid).get('banned') or check_ban(uid):
                 return bot.answer_callback_query(call.id,'🚫 Награды недоступны при блокировке',show_alert=True)
         except Exception:
             return bot.answer_callback_query(call.id,'⚠️ Не удалось проверить ограничения',show_alert=True)
@@ -7851,10 +7851,10 @@ def master_launch_cb(call):
                                     staff_preview=staff)
     try:
         try:
-            if openbot.get_global_ban(uid).get('banned') or _punishment_get(uid):
+            if mentral_bot.get_global_ban(uid).get('banned') or _punishment_get(uid):
                 return bot.answer_callback_query(call.id, '🚫 Подарки недоступны при блокировке', show_alert=True)
         except Exception:
-            return bot.answer_callback_query(call.id, '⚠️ Openbot ID недоступен', show_alert=True)
+            return bot.answer_callback_query(call.id, '⚠️ Mentral ID недоступен', show_alert=True)
         create_user(uid, call.from_user.username, call.from_user.first_name or 'Игрок')
         count, notice = _master_winter_bundle(uid, launch=True)
     except Exception:
@@ -8073,7 +8073,7 @@ def master_pre_checkout(query):
     ok=(len(parts)==3 and parts[0]=='stars' and parts[1] in STARS_SHOP
         and parts[2]==str(query.from_user.id))
     if ok:
-        try:ok=not openbot.get_global_ban(query.from_user.id).get('banned')
+        try:ok=not mentral_bot.get_global_ban(query.from_user.id).get('banned')
         except Exception:ok=False
     bot.answer_pre_checkout_query(query.id,ok=bool(ok),error_message=None if ok else 'Покупка недоступна')
 
